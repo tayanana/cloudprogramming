@@ -45,10 +45,6 @@ terraform destroy
 
 `terraform validate` checks the configuration without creating resources. `terraform plan` shows the create actions. `terraform apply` builds them. `terraform destroy` removes them.
 
-## Optional domain
-
-Leave the default `domain_name` empty if you do not have a hosted zone. To add the alias record, pass the hosted zone name:
-
 ```bash
 terraform plan -var 'domain_name=example.com'
 ```
@@ -68,5 +64,3 @@ The value must match an existing public hosted zone in this account. The record 
 | compute.tf | AMI, launch template, Auto Scaling Group, CPU policy |
 | edge.tf | S3, CloudFront, conditional Route 53 record |
 | outputs.tf | CloudFront domain, ALB DNS name, VPC id, bucket name |
-
-State is stored locally in `terraform.tfstate`. Do not commit that file. The S3 bucket in `edge.tf` is for shared assets. It is not the Terraform remote backend, because the bucket does not exist until the first apply.
