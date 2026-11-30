@@ -68,6 +68,12 @@ variable "domain_name" {
   default     = ""
 }
 
+variable "single_nat_gateway" {
+  description = "Use one NAT Gateway for both private subnets. Default is false so each AZ keeps its own NAT Gateway. Set true only for a short cheap test."
+  type        = bool
+  default     = false
+}
+
 check "asg_capacity_order" {
   assert {
     condition     = var.asg_min <= var.asg_desired && var.asg_desired <= var.asg_max

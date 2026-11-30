@@ -52,8 +52,20 @@ resource "aws_cloudfront_distribution" "web" {
     compress               = true
 
     # CachingDisabled. The page prints the instance id, so a long cache
-    # would hide which server answered. Static paths can be cached in Phase 3.
+    # would hide which server answered.
     cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+  }
+
+  # A new instance is still installing Nginx for a minute or two.
+  # Cache the 502 and 503 for only 10 seconds so the next request can try again.
+  custom_error_response {
+    error_code            = 502
+    error_caching_min_ttl = 10
+  }
+
+  custom_error_response {
+    error_code            = 503
+    error_caching_min_ttl = 10
   }
 
   restrictions {

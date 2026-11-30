@@ -1,66 +1,91 @@
-# GlobalEdge HA Web
+# Installation manual
 
-Terraform configuration for Task 1 of Cloud Programming (DLBSEPCP01_E). It builds the Phase 1 design in `eu-central-1`: Route 53 (optional), CloudFront, an Internet Gateway, a two AZ VPC, an Application Load Balancer, private Nginx instances, and an Auto Scaling Group.
+This folder builds the Cloud Programming Task 1 webpage on AWS. The region is eu-central-1 (Frankfurt). You do not need to click through the console. Two scripts do the work.
 
-## Architecture
+I am Tayanana Zifamba, matriculation number 3220254.
 
-- VPC `10.0.0.0/16` with DNS support and hostnames.
-- Public subnets `10.0.1.0/24` and `10.0.2.0/24`, one in each Availability Zone, routed through an Internet Gateway.
-- Private subnets `10.0.11.0/24` and `10.0.12.0/24`. Each has its own NAT Gateway so outbound patching survives the loss of one AZ.
-- Gateway VPC endpoint `com.amazonaws.eu-central-1.s3` on the private route tables.
-- SG-ALB accepts TCP 80 only from the CloudFront origin facing prefix list.
-- SG-Web accepts TCP 80 only from SG-ALB.
-- Internet facing ALB in the public subnets, target group health check on `/`.
-- Auto Scaling Group in the private subnets (`min` 2, `desired` 2, `max` 6) with target tracking at 50 percent average CPU.
-- CloudFront in front of the ALB. Viewers are redirected to HTTPS. The origin connection is HTTP so the stack works before a paid domain and certificate exist.
-- Private S3 bucket with AES256 encryption and all public access blocks enabled.
-- Route 53 alias record is created only when `domain_name` is not empty.
+## What you need before you start
 
-## Prerequisites
+1. Terraform 1.5 or newer. Check with `terraform version`.
+2. An AWS account and credentials on this machine. The usual setup is `aws configure`. Terraform also reads `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` if those are exported.
+3. Permission to create a VPC, EC2, a load balancer, Auto Scaling, CloudFront, and S3. Route 53 is only needed if you set a domain name.
 
-- Terraform 1.5.0 or newer.
-- AWS credentials with permission to create VPC, EC2, ELB, Auto Scaling, CloudFront, S3, and (only if you set a domain) Route 53 resources.
-- The AWS CLI is useful for checking the account, but Terraform talks to AWS directly.
+From this folder, this check should print your account id:
 
 ```bash
 aws sts get-caller-identity
 ```
 
-## Cost note
+## What gets created
 
-Two NAT Gateways and an Application Load Balancer are billed per hour. They are not covered by the usual free tier in a way I can rely on for a long test. Run `terraform destroy` when you are finished so the hourly resources do not keep running.
+- A VPC `10.0.0.0/16` with two public subnets and two private subnets, in two Availability Zones.
+- An Internet Gateway for the public subnets.
+- NAT so the private Nginx instances can download packages. By default there are two NAT Gateways, one per zone.
+- An S3 gateway endpoint on the private route tables.
+- A load balancer in the public subnets. Its security group allows port 80 only from CloudFront.
+- Two Nginx instances to start with (minimum 2, maximum 6), in the private subnets.
+- Two scaling policies: CPU at 50 percent, and 1000 requests per target on the load balancer.
+- CloudFront in front of the load balancer. Viewers are redirected to HTTPS. The origin link stays HTTP.
+- A private S3 bucket with encryption. It is for files, not for Terraform state.
 
-## Commands
-
-From this directory:
-
-```bash
-terraform init
-terraform fmt -recursive
-terraform validate
-terraform plan
-terraform apply
-terraform destroy
-```
-
-`terraform validate` checks the configuration without creating resources. `terraform plan` shows the create actions. `terraform apply` builds them. `terraform destroy` removes them.
+## Run it
 
 ```bash
-terraform plan -var 'domain_name=example.com'
+chmod +x deploy.sh destroy.sh
+./deploy.sh
 ```
 
-The value must match an existing public hosted zone in this account. The record is an A alias to the CloudFront distribution.
+`deploy.sh` checks that Terraform is installed, runs `terraform init`, runs `terraform validate`, then runs `terraform apply -auto-approve`.
+
+When it finishes, it prints outputs. Open `cloudfront_domain_name` in a browser. The page should show an instance id and an Availability Zone. The first request can take a few minutes, because the instances install Nginx on boot.
+
+## Cheaper test run
+
+Two NAT Gateways plus a load balancer are billed per hour. For a short test, one NAT Gateway is enough:
+
+```bash
+./deploy.sh -var single_nat_gateway=true
+```
+
+The default is `false`. Leave it false for the design that should be marked. With `true`, both private subnets share the NAT Gateway in the first public subnet. If that zone fails, both private subnets lose outbound internet.
+
+## Optional domain
+
+Leave this alone if you do not have a Route 53 hosted zone. To add an alias record:
+
+```bash
+./deploy.sh -var domain_name=example.com
+```
+
+`example.com` must already be a public hosted zone in the same account.
+
+## Stop the charges
+
+```bash
+./destroy.sh
+```
+
+That runs `terraform destroy -auto-approve`. Do this when you are finished looking at the page. The NAT Gateways and the load balancer keep costing money while they exist.
+
+## If something fails
+
+- `Terraform is not installed`: install it, then run `./deploy.sh` again.
+- `AWS credentials were not found`: run `aws configure`, then try again.
+- `terraform validate` errors: the files in this folder are the source. Do not fix them in the console.
+- The page returns 502 for a minute after apply: the instance is still installing Nginx. Wait and refresh. CloudFront only caches that error for 10 seconds.
 
 ## Files
 
-| File | Role |
+| File | What it is |
 | --- | --- |
-| versions.tf | Terraform and provider version constraints |
-| providers.tf | AWS provider for eu-central-1 and the us-east-1 alias |
-| variables.tf | Inputs and the Auto Scaling size check |
-| vpc.tf | VPC, subnets, gateways, routes, S3 endpoint |
+| deploy.sh | init, validate, apply |
+| destroy.sh | destroy |
+| versions.tf | Terraform and provider versions |
+| providers.tf | eu-central-1, plus a us-east-1 alias for a later certificate |
+| variables.tf | Names, CIDRs, sizes, domain, single NAT switch |
+| vpc.tf | VPC, subnets, gateways, routes |
 | security.tf | SG-ALB and SG-Web |
 | alb.tf | Load balancer, target group, listener |
-| compute.tf | AMI, launch template, Auto Scaling Group, CPU policy |
-| edge.tf | S3, CloudFront, conditional Route 53 record |
-| outputs.tf | CloudFront domain, ALB DNS name, VPC id, bucket name |
+| compute.tf | Nginx launch template, Auto Scaling Group, both scaling policies |
+| edge.tf | S3, CloudFront, optional Route 53 record |
+| outputs.tf | CloudFront domain, load balancer DNS name, VPC id, bucket name |
